@@ -133,12 +133,26 @@ def test_roundtrip_through_file(tmp_path):
     assert RulesOfEngagement.load(path) == roe
 
 
+def test_authority_letter_contains_key_facts():
+    art = _valid_roe().to_authority_letter()
+    assert "Authorized" in art
+    assert "Written board delegation dated 2026-11-01" in art
+    assert "+1-555-0100" in art
+
+
+def test_authority_letter_refuses_invalid_roe():
+    with pytest.raises(ValueError):
+        _valid_roe(client_name="").to_authority_letter()
+
+
 def test_authorization_artifact_contains_key_facts():
     art = _valid_roe().to_authorization_artifact()
     assert "Acme Corp" in art
     assert "board delegation" in art
     assert "production payroll system" in art
 
+
 def test_authorization_artifact_refuses_invalid_roe():
     with pytest.raises(ValueError):
         _valid_roe(client_name="").to_authorization_artifact()
+

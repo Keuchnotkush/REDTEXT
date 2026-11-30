@@ -144,6 +144,25 @@ class RulesOfEngagement:
         with open(path, encoding="utf-8") as f:
             return cls.from_dict(json.load(f))
 
+
+
+    def to_authority_letter(self):
+        self.raise_if_invalid()
+        signer = self.authorized_signatories[0]
+        verif_contact = self.emergency_contacts[0]
+        return f"""AUTHORITY LETTER {self.engagement_name}
+Client:             {self.client_name}
+Scope:              {self.scope_description}
+Data jurisdiction:  {self.data_jurisdiction}
+
+Authorized by:
+{signer.name}, {signer.title} - authority: {signer.authority}
+
+First EM Contact:   {verif_contact.name}, {verif_contact.phone}
+Windows:            {", ".join(self.windows)}
+"""
+
+
     def to_authorization_artifact(self):
         self.raise_if_invalid()
 
