@@ -69,8 +69,10 @@ That's it. No `pip install` required — runs on Python 3.8+ with stdlib only.
 
 > **Generation is gated on a valid Rules of Engagement (RoE).** Offensive
 > scenario commands refuse to run without one — pass `--roe <path>` or set
-> `REDTEXT_ROE`. This is a *workflow control for authorized operators, not
-> abuse prevention* (GPLv3 — it is strippable); see
+> `REDTEXT_ROE`. The gate also enforces the engagement context: generation runs
+> only inside an authorized **time window** and only for a **vector in scope**
+> (the RoE's `allowed_vectors`). This is a *workflow control for authorized
+> operators, not abuse prevention* (GPLv3 — it is strippable); see
 > [`docs/abuse-prevention.md`](docs/abuse-prevention.md). Build an RoE with
 > `redtext_generator.engagement.roe.RulesOfEngagement` and `.save(path)`.
 

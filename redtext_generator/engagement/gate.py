@@ -38,13 +38,14 @@ def resolve_roe_path(args):
     return os.environ.get(ROE_ENV_VAR) or None
 
 
-def load_authorized_roe(args):
+def load_authorized_roe(args, vector=None):
     """Load and validate the RoE that gates generation.
 
-    Returns the :class:`RulesOfEngagement` when it is present and valid.
-    Raises :class:`RoEGateError`, with an operator-facing message, when no RoE
-    is supplied, the file is missing or unparseable, or the RoE is not a valid
-    authorization context.
+    Returns the :class:`RulesOfEngagement` when it is present, valid, currently
+    inside an authorized time window, and (when ``vector`` is given) authorizes
+    that vector. Raises :class:`RoEGateError`, with an operator-facing message,
+    otherwise: no RoE supplied, missing/unparseable file, invalid RoE, no active
+    window, or an out-of-scope vector.
     """
     path = resolve_roe_path(args)
     if not path:
@@ -69,6 +70,20 @@ def load_authorized_roe(args):
             "Refusing to generate: the Rules of Engagement at "
             f"{path} is not a valid authorization context.\n  - "
             + "\n  - ".join(errors)
+        )
+
+    if not roe.is_active():
+        raise RoEGateError(
+            "Refusing to generate: no authorized time window is currently "
+            "active for this engagement.\n  Authorized windows:\n    - "
+            + "\n    - ".join(roe.windows)
+        )
+
+    if vector is not None and not roe.allows_vector(vector):
+        raise RoEGateError(
+            f"Refusing to generate: '{vector}' is not an allowed vector for "
+            "this engagement.\n  Allowed vectors:\n    - "
+            + "\n    - ".join(roe.allowed_vectors)
         )
 
     return roe

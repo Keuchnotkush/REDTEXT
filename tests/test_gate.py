@@ -152,6 +152,47 @@ class TestGateCLIRefusal(unittest.TestCase):
             self.assertIsNone(code)
             self.assertTrue(len(out) > 0)
 
+    def test_expired_window_refuses(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "roe.json")
+            roe = valid_roe()
+            roe.windows = ["2020-01-01T00:00/2020-01-02T00:00"]  # long past
+            roe.save(path)
+            code, out, err = _run_cli(
+                ["redtext-gen", "--no-banner", "--no-disclaimer",
+                 "phishing", "--roe", path]
+            )
+            self.assertEqual(code, 2)
+            self.assertIn("time window", err)
+            self.assertNotIn("Subject", out)
+
+    def test_out_of_scope_vector_refuses(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "roe.json")
+            roe = valid_roe()
+            roe.allowed_vectors = ["phishing"]  # vishing not authorized
+            roe.save(path)
+            code, out, err = _run_cli(
+                ["redtext-gen", "--no-banner", "--no-disclaimer",
+                 "vishing", "--roe", path]
+            )
+            self.assertEqual(code, 2)
+            self.assertIn("not an allowed vector", err)
+            self.assertNotIn("Subject", out)
+
+    def test_in_scope_vector_allowed(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "roe.json")
+            roe = valid_roe()
+            roe.allowed_vectors = ["phishing"]
+            roe.save(path)
+            code, out, _err = _run_cli(
+                ["redtext-gen", "--no-banner", "--no-disclaimer",
+                 "phishing", "--roe", path]
+            )
+            self.assertIsNone(code)
+            self.assertTrue(len(out) > 0)
+
 
 if __name__ == "__main__":
     unittest.main()

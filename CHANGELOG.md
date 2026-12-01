@@ -17,7 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`phishing`, `smishing`, `quishing`, `vishing`, `physical`, `recon`, `c2`,
   `full`, `phase`, `interactive`, `gophish push`) now refuse to run without a
   valid RoE, supplied via `--roe <path>` or the `REDTEXT_ROE` environment
-  variable. Blue-team (`defense`) and read-only commands are not gated.
+  variable. Blue-team (`defense`) and read-only commands are not gated. The gate
+  also enforces the engagement **context**: generation runs only inside an
+  authorized **time window**, and only for a **vector in scope** (`allowed_vectors`,
+  with alias/wildcard matching; `full` requires all of its constituents).
   Documented honestly in `docs/abuse-prevention.md`: this is a workflow control
   for authorized operators, **not** abuse prevention (GPLv3 — it is strippable).
 

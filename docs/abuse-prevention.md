@@ -49,12 +49,31 @@ $ redtext-gen phishing --industry finance --roe engagement.json
 - a named **signatory with stated authority** to authorize the work (a name and
   title alone do not establish that this person *may* commission it);
 - an explicit **in-scope description** and an **out-of-scope / no-go list**;
-- at least one authorized **time window**;
+- at least one authorized **time window**, in parseable `start/end` ISO-8601 form;
 - an **abort path** — emergency-stop contacts *and* abort conditions;
 - a stated **data jurisdiction**.
 
 An RoE missing any of these is rejected with every problem listed at once, so
 the operator fixes it in one pass rather than one error per attempt.
+
+Beyond static validity, generation also enforces two **context** checks at run
+time:
+
+- **Active window.** Generation runs only while the current time falls inside
+  one of the RoE's `windows` (e.g. `2026-12-01T09:00/2026-12-05T17:00`; naive
+  times are local, offsets are honored). Outside every window it refuses.
+- **Vector scope.** The requested vector must be in the RoE's
+  `allowed_vectors`. Entries are matched against a canonical vocabulary, so
+  common aliases work (`email-phishing` → `phishing`, `voice` → `vishing`,
+  `qr` → `quishing`, …); a wildcard entry (`all`/`*`) permits anything; and a
+  composite vector (`full`) is allowed only when **every** vector it exercises
+  (recon, phishing, vishing, physical) is. Canonical keys: `phishing`,
+  `smishing`, `quishing`, `vishing`, `physical`, `recon`, `c2`. An
+  unrecognized `allowed_vectors` entry grants nothing (it is treated as a typo,
+  not a wildcard).
+
+These make the RoE a genuine *context* — not merely a filled-in form — but they
+are still workflow controls on the same removable code path, not a boundary.
 
 ### Which commands are gated
 

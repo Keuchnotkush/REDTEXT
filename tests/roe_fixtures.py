@@ -5,6 +5,8 @@ Generation is gated on a valid RoE (#36), so most CLI/interactive tests need a
 valid RoE file to exercise the generation path at all.
 """
 
+from datetime import datetime, timedelta
+
 from redtext_generator.engagement.roe import (
     EmergencyContact,
     RulesOfEngagement,
@@ -12,14 +14,27 @@ from redtext_generator.engagement.roe import (
 )
 
 
+def _always_active_window():
+    """A window spanning yesterday → next year, so tests are never time-flaky."""
+    now = datetime.now()
+    start = (now - timedelta(days=1)).replace(microsecond=0)
+    end = (now + timedelta(days=365)).replace(microsecond=0)
+    return f"{start.isoformat()}/{end.isoformat()}"
+
+
 def valid_roe():
-    """Return a fully-authorized RulesOfEngagement for tests."""
+    """Return a fully-authorized RulesOfEngagement for tests.
+
+    Allows every scenario vector and is currently inside its time window, so
+    the gate (RoE validity + active window + vector scope) always passes.
+    """
     return RulesOfEngagement(
         client_name="Acme Corp",
         engagement_name="2026 Q4 Phishing Assessment",
         scope_description="Authorized SE assessment of corporate email users.",
-        allowed_vectors=["email-phishing", "vishing"],
-        windows=["2026-12-01T09:00/2026-12-05T17:00"],
+        allowed_vectors=["phishing", "smishing", "quishing", "vishing",
+                         "physical", "recon", "c2"],
+        windows=[_always_active_window()],
         authorized_signatories=[
             Signatory(
                 name="Dana Reyes",

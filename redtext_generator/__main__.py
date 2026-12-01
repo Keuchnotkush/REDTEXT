@@ -88,15 +88,17 @@ DISCLAIMER = f"""
 """
 
 
-def _enforce_roe_gate(args):
+def _enforce_roe_gate(args, vector=None):
     """Gate generation on a valid RoE (issue #36).
 
     Returns the validated RulesOfEngagement, or prints the refusal to stderr
-    and exits non-zero. This is a workflow control, not abuse prevention
-    (GPLv3 — strippable); see docs/abuse-prevention.md.
+    and exits non-zero. Enforces RoE validity, an active time window, and —
+    when ``vector`` is given — that the vector is in scope. This is a workflow
+    control, not abuse prevention (GPLv3 — strippable); see
+    docs/abuse-prevention.md.
     """
     try:
-        return load_authorized_roe(args)
+        return load_authorized_roe(args, vector=vector)
     except RoEGateError as exc:
         print(_c(f"\n  ⛔ Generation refused.\n\n  {exc}\n", Colors.RED),
               file=sys.stderr)
@@ -130,7 +132,7 @@ def _interactive_header():
 
 def cmd_interactive(args):
     """Interactive wizard for building scenarios."""
-    _enforce_roe_gate(args)
+    roe = _enforce_roe_gate(args)
 
     industry_keys = list(INDUSTRIES.keys())
     industry_labels = [INDUSTRIES[k]["name"] for k in industry_keys]
@@ -154,6 +156,11 @@ def cmd_interactive(args):
 
         idx = _menu_prompt("Select scenario type", scenario_labels)
         key, label, gen_method, fmt_func = SCENARIO_TYPES[idx]
+
+        if not roe.allows_vector(key):
+            print(_c(f"\n  ⛔ '{key}' is not an allowed vector for this engagement.", Colors.RED))
+            print(_c("     Allowed: " + ", ".join(roe.allowed_vectors), Colors.DIM))
+            continue
 
         ind_idx = _menu_prompt("Select target industry", industry_labels)
         urg_idx = _menu_prompt("Select urgency level", urgency_labels)
@@ -226,7 +233,7 @@ def cmd_list(args):
 
 def cmd_generate(args):
     """Generate a redtext scenario."""
-    _enforce_roe_gate(args)
+    _enforce_roe_gate(args, vector=args.command)
 
     gen = RedtextGenerator(
         industry=args.industry,
@@ -432,7 +439,7 @@ def _gophish_push(args):
     from .gophish import GoPhishAPIError, GoPhishClient
     from .gophish_bridge import phishing_to_template
 
-    _enforce_roe_gate(args)
+    _enforce_roe_gate(args, vector="phishing")
 
     gen = RedtextGenerator(
         industry=args.industry, urgency=args.urgency,
