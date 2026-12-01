@@ -23,6 +23,8 @@ from redtext_generator.gophish_bridge import (
     text_to_html,
 )
 
+from .roe_fixtures import write_valid_roe
+
 # ── Helpers ────────────────────────────────────────────────────
 
 def _mock_response(data, status=200):
@@ -754,9 +756,10 @@ class TestGophishCLI(unittest.TestCase):
             fake_path = os.path.join(tmpdir, "config.ini")
             with patch("redtext_generator.config.get_config_path", return_value=fake_path):
                 save_gophish_config("https://test:3333", "testkey", verify_ssl=False)
+                roe_path = write_valid_roe(os.path.join(tmpdir, "roe.json"))
                 with patch("sys.argv", [
                     "redtext-gen", "--no-banner", "gophish", "push",
-                    "--industry", "tech", "--seed", "42",
+                    "--industry", "tech", "--seed", "42", "--roe", roe_path,
                 ]):
                     with patch("sys.stdout", new_callable=StringIO) as mock_out:
                         from redtext_generator.__main__ import main

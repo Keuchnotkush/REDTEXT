@@ -66,9 +66,17 @@ cd redtext-generator
 That's it. No `pip install` required — runs on Python 3.8+ with stdlib only.
 
 ## Usage
+
+> **Generation is gated on a valid Rules of Engagement (RoE).** Offensive
+> scenario commands refuse to run without one — pass `--roe <path>` or set
+> `REDTEXT_ROE`. This is a *workflow control for authorized operators, not
+> abuse prevention* (GPLv3 — it is strippable); see
+> [`docs/abuse-prevention.md`](docs/abuse-prevention.md). Build an RoE with
+> `redtext_generator.engagement.roe.RulesOfEngagement` and `.save(path)`.
+
 ```bash
 # Generate a phishing email targeting finance with high urgency
-python -m redtext_generator phishing --industry finance --urgency high
+python -m redtext_generator phishing --industry finance --urgency high --roe engagement.json
 
 # Generate a smishing (SMS phishing) message targeting finance
 python -m redtext_generator smishing --industry finance --urgency critical
@@ -121,6 +129,7 @@ python -m redtext_generator list
 | `--template` | `-t` | Specific template ID | random |
 | `--seed` | `-s` | Random seed (reproducible output) | none |
 | `--language` | `-l` | Output language (`en`, `fr`, `es`, `de`) | `en` |
+| `--roe` | | Path to a valid Rules of Engagement JSON (required to generate) | `REDTEXT_ROE` |
 | `--export-json` | | Export as JSON file | none |
 | `--export-md` | | Export as Markdown file | none |
 | `--export-html` | | Export as HTML report | none |

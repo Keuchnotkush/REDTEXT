@@ -5,6 +5,22 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **Rules of Engagement (RoE) capture** (`engagement/roe.py`): an
+  authorization-grade engagement model — authorized signatories *with stated
+  authority*, in-scope/no-go boundary, time windows, abort path, data
+  jurisdiction — with validation, JSON save/load, and authorization artifacts
+  (authority letter, authorization-to-operate).
+- **Authorization gate on generation** (#36): offensive scenario commands
+  (`phishing`, `smishing`, `quishing`, `vishing`, `physical`, `recon`, `c2`,
+  `full`, `phase`, `interactive`, `gophish push`) now refuse to run without a
+  valid RoE, supplied via `--roe <path>` or the `REDTEXT_ROE` environment
+  variable. Blue-team (`defense`) and read-only commands are not gated.
+  Documented honestly in `docs/abuse-prevention.md`: this is a workflow control
+  for authorized operators, **not** abuse prevention (GPLv3 — it is strippable).
+
 ## [2.2.0]
 
 ### Added
