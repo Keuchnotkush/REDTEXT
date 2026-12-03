@@ -149,6 +149,35 @@ def _record_generation(args, roe, vector, data):
     ))
 
 
+def cmd_verify(args):
+    """Verify a hash-chained evidence log and report its integrity.
+
+    Read-only audit: no RoE gate, no generation. Exit 0 when the chain is
+    intact, 1 when a break is detected, 2 when the log cannot be read — so the
+    verdict is scriptable.
+    """
+    from .engagement.evidence import EvidenceTamperError
+
+    path = args.evidence_log_path
+    if not os.path.exists(path):
+        print(_c(f"  ✗ No evidence log at {path}", Colors.RED), file=sys.stderr)
+        sys.exit(2)
+
+    log = EvidenceLog(path)
+    try:
+        log.verify()
+    except EvidenceTamperError as exc:
+        seq = "?" if exc.seq is None else exc.seq
+        print(_c(
+            f"  ✗ Evidence log TAMPERED — chain break at entry {seq}: {exc}",
+            Colors.RED,
+        ), file=sys.stderr)
+        sys.exit(1)
+
+    count = len(log.entries())
+    print(_c(f"  ✓ Evidence log intact — {count} entries verified.", Colors.GREEN))
+
+
 def _menu_prompt(title, options):
     """Display a numbered menu and return the selected index (0-based)."""
     print(_c(f"\n  {title}:", Colors.BOLD + Colors.CYAN))
@@ -625,6 +654,11 @@ def main():
     subparsers = parser.add_subparsers(dest="command", help="Generation mode")
     subparsers.add_parser("list", help="List available industries, personas, and options")
 
+    verify_parser = subparsers.add_parser(
+        "verify", help="Verify the integrity of a hash-chained evidence log")
+    verify_parser.add_argument("evidence_log_path", metavar="LOG",
+                               help="Path to the evidence log to verify")
+
     def add_common_args(p):
         p.add_argument("-i", "--industry", default="tech", choices=list(INDUSTRIES.keys()),
                        help="Target industry (default: tech)")
@@ -741,6 +775,8 @@ def main():
 
     if args.command == "list":
         cmd_list(args)
+    elif args.command == "verify":
+        cmd_verify(args)
     elif args.command == "defense":
         if not getattr(args, "no_disclaimer", False):
             print(DISCLAIMER)
