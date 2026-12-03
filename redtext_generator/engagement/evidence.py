@@ -83,6 +83,17 @@ def _canonical(obj):
     ).encode("utf-8")
 
 
+def content_digest(obj):
+    """Return ``"sha256:<hex>"`` over the canonical form of ``obj``.
+
+    Used to record *which* artifact was produced without storing the artifact
+    itself: the digest is reproducible from identical content, so two runs that
+    generate the same scenario yield the same digest, and any change to the
+    content changes it.
+    """
+    return "sha256:" + hashlib.sha256(_canonical(obj)).hexdigest()
+
+
 def compute_entry_hash(seq, timestamp, event, run_id, payload, prev_hash):
     """Return the SHA-256 hex digest over an entry's content fields.
 
