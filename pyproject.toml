@@ -46,7 +46,10 @@ Repository = "https://github.com/keuchnotkush/redtext-generator"
 Issues = "https://github.com/keuchnotkush/redtext-generator/issues"
 
 [project.optional-dependencies]
-dev = ["pytest>=7.0"]
+dev = ["pytest>=7.0", "cryptography>=41.0"]
+# Cryptographic RoE countersignature (Ed25519). The core stays stdlib-only;
+# install redtext-generator[crypto] to sign/verify an RoE (issue #42, ADR 0002).
+crypto = ["cryptography>=41.0"]
 
 [project.scripts]
 redtext-gen = "redtext_generator.__main__:main"
