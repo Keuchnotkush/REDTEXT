@@ -125,7 +125,7 @@ class EvidenceLog:
         if not os.path.exists(self.path):
             return []
         out = []
-        with open(self.path, "r", encoding="utf-8") as fh:
+        with open(self.path, encoding="utf-8") as fh:
             for lineno, line in enumerate(fh, 1):
                 line = line.strip()
                 if not line:

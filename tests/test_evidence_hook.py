@@ -11,7 +11,7 @@ import os
 from io import StringIO
 from unittest.mock import patch
 
-from redtext_generator.engagement.evidence import EvidenceLog, content_digest
+from redtext_generator.engagement.evidence import EvidenceLog
 
 from .roe_fixtures import write_valid_roe
 

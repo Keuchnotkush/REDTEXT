@@ -14,12 +14,11 @@ import json
 import pytest
 
 from redtext_generator.engagement.evidence import (
+    GENESIS_HASH,
     EvidenceLog,
     EvidenceTamperError,
-    GENESIS_HASH,
     compute_entry_hash,
 )
-
 
 # ── Fixtures ───────────────────────────────────────────────────
 
@@ -112,7 +111,7 @@ def test_verify_passes_on_empty_log(tmp_path):
 # ── Verify: each tamper class is detected ──────────────────────
 
 def _rewrite(path, lines):
-    path.write_text("".join(l if l.endswith("\n") else l + "\n" for l in lines))
+    path.write_text("".join(ln if ln.endswith("\n") else ln + "\n" for ln in lines))
 
 
 def test_detects_mutated_payload(tmp_path):
