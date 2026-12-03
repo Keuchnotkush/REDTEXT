@@ -5,10 +5,13 @@ Social Engineering Scenario Builder for Authorized Red Team Operations
 """
 
 import argparse
+import os
 import random
 import sys
+import uuid
 
 from .defense import build_defense_playbook
+from .engagement.evidence import EvidenceLog, content_digest
 from .engagement.gate import RoEGateError, load_authorized_roe
 from .formatters import (
     Colors,
@@ -103,6 +106,76 @@ def _enforce_roe_gate(args, vector=None):
         print(_c(f"\n  ⛔ Generation refused.\n\n  {exc}\n", Colors.RED),
               file=sys.stderr)
         sys.exit(2)
+
+
+EVIDENCE_LOG_ENV_VAR = "REDTEXT_EVIDENCE_LOG"
+
+
+def _resolve_evidence_log_path(args):
+    """Return the evidence-log path from ``--evidence-log`` or the env var, or None."""
+    path = getattr(args, "evidence_log", None)
+    if path:
+        return path
+    return os.environ.get(EVIDENCE_LOG_ENV_VAR) or None
+
+
+def _record_generation(args, roe, vector, data):
+    """Append a ``generate`` provenance entry to the configured evidence log.
+
+    Opt-in: records only when a log is configured (``--evidence-log`` or
+    ``$REDTEXT_EVIDENCE_LOG``). The entry carries the run id, the vector, a
+    content *digest* (not the content), and the engagement identity, so it
+    proves what was generated under which authorization without storing the
+    scenario itself. Called only after the gate passed and ``data`` exists —
+    i.e. an authorized generation actually happened (ADR 0002).
+    """
+    path = _resolve_evidence_log_path(args)
+    if not path:
+        return
+    run_id = getattr(args, "run_id", None) or uuid.uuid4().hex
+    entry = EvidenceLog(path).append(
+        event="generate",
+        run_id=run_id,
+        payload={
+            "vector": vector,
+            "content_digest": content_digest(data),
+            "client": roe.client_name,
+            "engagement": roe.engagement_name,
+        },
+    )
+    print(_c(
+        f"\n  ✓ Evidence #{entry.seq} recorded (run {run_id}) → {path}",
+        Colors.YELLOW,
+    ))
+
+
+def cmd_verify(args):
+    """Verify a hash-chained evidence log and report its integrity.
+
+    Read-only audit: no RoE gate, no generation. Exit 0 when the chain is
+    intact, 1 when a break is detected, 2 when the log cannot be read — so the
+    verdict is scriptable.
+    """
+    from .engagement.evidence import EvidenceTamperError
+
+    path = args.evidence_log_path
+    if not os.path.exists(path):
+        print(_c(f"  ✗ No evidence log at {path}", Colors.RED), file=sys.stderr)
+        sys.exit(2)
+
+    log = EvidenceLog(path)
+    try:
+        log.verify()
+    except EvidenceTamperError as exc:
+        seq = "?" if exc.seq is None else exc.seq
+        print(_c(
+            f"  ✗ Evidence log TAMPERED — chain break at entry {seq}: {exc}",
+            Colors.RED,
+        ), file=sys.stderr)
+        sys.exit(1)
+
+    count = len(log.entries())
+    print(_c(f"  ✓ Evidence log intact — {count} entries verified.", Colors.GREEN))
 
 
 def _menu_prompt(title, options):
@@ -233,7 +306,7 @@ def cmd_list(args):
 
 def cmd_generate(args):
     """Generate a redtext scenario."""
-    _enforce_roe_gate(args, vector=args.command)
+    roe = _enforce_roe_gate(args, vector=args.command)
 
     gen = RedtextGenerator(
         industry=args.industry,
@@ -287,6 +360,8 @@ def cmd_generate(args):
         return
 
     print(output)
+
+    _record_generation(args, roe, args.command, data)
 
     if args.export_json:
         path = export_json(data, args.export_json)
@@ -579,6 +654,11 @@ def main():
     subparsers = parser.add_subparsers(dest="command", help="Generation mode")
     subparsers.add_parser("list", help="List available industries, personas, and options")
 
+    verify_parser = subparsers.add_parser(
+        "verify", help="Verify the integrity of a hash-chained evidence log")
+    verify_parser.add_argument("evidence_log_path", metavar="LOG",
+                               help="Path to the evidence log to verify")
+
     def add_common_args(p):
         p.add_argument("-i", "--industry", default="tech", choices=list(INDUSTRIES.keys()),
                        help="Target industry (default: tech)")
@@ -597,6 +677,12 @@ def main():
         p.add_argument("--roe", default=None, metavar="FILE",
                        help="Path to a valid Rules of Engagement JSON (required to "
                             "generate; or set the REDTEXT_ROE environment variable)")
+        p.add_argument("--evidence-log", default=None, metavar="FILE",
+                       help="Append a tamper-evident 'generate' entry to this "
+                            "hash-chained evidence log (or set REDTEXT_EVIDENCE_LOG)")
+        p.add_argument("--run-id", default=None, metavar="ID",
+                       help="Correlation id recorded in the evidence log "
+                            "(auto-generated if omitted)")
         p.add_argument("--export-json", default=None, metavar="FILE",
                        help="Export scenario as JSON")
         p.add_argument("--export-md", default=None, metavar="FILE",
@@ -689,6 +775,8 @@ def main():
 
     if args.command == "list":
         cmd_list(args)
+    elif args.command == "verify":
+        cmd_verify(args)
     elif args.command == "defense":
         if not getattr(args, "no_disclaimer", False):
             print(DISCLAIMER)
