@@ -13,6 +13,34 @@ from redtext_generator.__main__ import (
     _text_prompt,
     cmd_interactive,
 )
+from redtext_generator.engagement.gate import ROE_ENV_VAR
+
+from .roe_fixtures import write_valid_roe
+
+# cmd_interactive gates on a valid RoE (#36). The flow tests build bare args
+# objects without a --roe flag, so provide the RoE via $REDTEXT_ROE for the
+# module (this also exercises the environment-variable resolution path).
+_ROE_DIR = None
+_PREV_ROE_ENV = None
+
+
+def setUpModule():
+    global _ROE_DIR, _PREV_ROE_ENV
+    _ROE_DIR = tempfile.mkdtemp()
+    path = write_valid_roe(os.path.join(_ROE_DIR, "roe.json"))
+    _PREV_ROE_ENV = os.environ.get(ROE_ENV_VAR)
+    os.environ[ROE_ENV_VAR] = path
+
+
+def tearDownModule():
+    if _PREV_ROE_ENV is None:
+        os.environ.pop(ROE_ENV_VAR, None)
+    else:
+        os.environ[ROE_ENV_VAR] = _PREV_ROE_ENV
+    if _ROE_DIR and os.path.isdir(_ROE_DIR):
+        for f in os.listdir(_ROE_DIR):
+            os.unlink(os.path.join(_ROE_DIR, f))
+        os.rmdir(_ROE_DIR)
 
 # ── Menu prompt tests ─────────────────────────────────────────
 

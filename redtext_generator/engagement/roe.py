@@ -13,8 +13,96 @@ Stdlib only. Dataclasses keep the shape explicit and serializable.
 """
 
 import json
+import re
 from dataclasses import asdict, dataclass
+from datetime import datetime
 from typing import List
+
+# ── Time windows ───────────────────────────────────────────────
+# A window is "<start>/<end>" where each side is an ISO-8601 datetime
+# (date, date+time, optionally with a UTC offset). Seconds are optional.
+
+WINDOW_SEPARATOR = "/"
+
+# fromisoformat() only accepts the full forms before Python 3.11, so fall back
+# through explicit strptime formats (e.g. "HH:MM" without seconds on 3.8).
+_DT_FORMATS = (
+    "%Y-%m-%dT%H:%M:%S%z",
+    "%Y-%m-%dT%H:%M:%S",
+    "%Y-%m-%dT%H:%M%z",
+    "%Y-%m-%dT%H:%M",
+    "%Y-%m-%d %H:%M:%S%z",
+    "%Y-%m-%d %H:%M:%S",
+    "%Y-%m-%d %H:%M%z",
+    "%Y-%m-%d %H:%M",
+    "%Y-%m-%d",
+)
+
+
+def _parse_dt(value):
+    """Parse an ISO-8601 datetime string (tolerant of missing seconds)."""
+    s = value.strip()
+    try:
+        return datetime.fromisoformat(s)
+    except ValueError:
+        pass
+    for fmt in _DT_FORMATS:
+        try:
+            return datetime.strptime(s, fmt)
+        except ValueError:
+            continue
+    raise ValueError(f"unrecognized datetime {value!r} (use ISO-8601, e.g. 2026-12-01T09:00)")
+
+
+def parse_window(window):
+    """Parse a "start/end" window into ``(start, end)`` datetimes.
+
+    Raises ``ValueError`` if the shape is wrong or ``end`` is not after ``start``.
+    """
+    if WINDOW_SEPARATOR not in window:
+        raise ValueError("expected 'start/end' (e.g. 2026-12-01T09:00/2026-12-05T17:00)")
+    start_s, end_s = window.split(WINDOW_SEPARATOR, 1)
+    start, end = _parse_dt(start_s), _parse_dt(end_s)
+    if (start.tzinfo is None) != (end.tzinfo is None):
+        raise ValueError("start and end must both be naive or both be timezone-aware")
+    if end <= start:
+        raise ValueError("window end must be after its start")
+    return start, end
+
+
+# ── Allowed vectors ────────────────────────────────────────────
+# Scope is enforced against a canonical set of scenario vectors. Operators may
+# write free-form aliases in the RoE; these map them to the canonical key.
+
+_VECTOR_PHRASES = {
+    "phishing": "phishing", "email": "phishing", "email-phishing": "phishing",
+    "phish": "phishing", "spearphishing": "phishing", "spear-phishing": "phishing",
+    "smishing": "smishing", "sms": "smishing", "sms-phishing": "smishing",
+    "text-phishing": "smishing",
+    "quishing": "quishing", "qr": "quishing", "qr-code": "quishing",
+    "qr-phishing": "quishing", "qr-code-phishing": "quishing",
+    "vishing": "vishing", "voice": "vishing", "voice-phishing": "vishing",
+    "phone": "vishing", "phone-call": "vishing", "call": "vishing",
+    "physical": "physical", "physical-access": "physical", "onsite": "physical",
+    "tailgating": "physical", "badge-cloning": "physical",
+    "recon": "recon", "reconnaissance": "recon", "osint": "recon",
+    "footprinting": "recon",
+    "c2": "c2", "command-and-control": "c2", "c2-channel": "c2",
+    "beaconing": "c2",
+}
+_WILDCARD_TOKENS = {"*", "all", "any", "everything"}
+
+# Composite vectors expand to the set of canonical vectors they exercise.
+COMPOSITE_VECTORS = {"full": ("recon", "phishing", "vishing", "physical")}
+
+
+def _normalize_vector(value):
+    """Map a vector string to its canonical key, ``"*"``, or ``None``."""
+    token = re.sub(r"[\s_]+", "-", str(value).strip().lower())
+    token = re.sub(r"-+", "-", token).strip("-")
+    if token in _WILDCARD_TOKENS:
+        return "*"
+    return _VECTOR_PHRASES.get(token)
 
 
 @dataclass
@@ -76,6 +164,12 @@ class RulesOfEngagement:
 
         if not self.windows:
             errors.append("At least one authorized time window is required.")
+        else:
+            for i, w in enumerate(self.windows):
+                try:
+                    parse_window(w)
+                except ValueError as exc:
+                    errors.append(f"Window {i + 1} ('{w}'): {exc}")
 
         if not self.authorized_signatories:
             errors.append("At least one authorized signatory is required.")
@@ -119,6 +213,50 @@ class RulesOfEngagement:
     def is_valid(self) -> bool:
         """True when the RoE is a complete, authorized engagement context."""
         return not self.validate()
+
+    def active_windows(self, now=None) -> List[str]:
+        """Return the authorized windows that currently contain ``now``.
+
+        ``now`` defaults to the current time, matched to each window's
+        timezone-awareness. Malformed windows are skipped (``validate`` reports
+        those separately).
+        """
+        active: List[str] = []
+        for w in self.windows:
+            try:
+                start, end = parse_window(w)
+            except ValueError:
+                continue
+            ref = now if now is not None else datetime.now(start.tzinfo)
+            try:
+                if start <= ref <= end:
+                    active.append(w)
+            except TypeError:
+                # naive/aware mismatch between the supplied now and this window.
+                continue
+        return active
+
+    def is_active(self, now=None) -> bool:
+        """True when ``now`` falls inside at least one authorized window."""
+        return bool(self.active_windows(now))
+
+    def allows_vector(self, vector) -> bool:
+        """True when ``vector`` is within this engagement's allowed vectors.
+
+        A wildcard entry (``*``/``all``) permits any vector. A composite vector
+        (e.g. ``full``) is allowed only when every vector it exercises is.
+        """
+        granted = {
+            norm for norm in (_normalize_vector(v) for v in self.allowed_vectors)
+            if norm is not None
+        }
+        if "*" in granted:
+            return True
+        key = str(vector).strip().lower()
+        if key in COMPOSITE_VECTORS:
+            return all(self.allows_vector(sub) for sub in COMPOSITE_VECTORS[key])
+        canonical = _normalize_vector(key)
+        return canonical is not None and canonical in granted
 
     def raise_if_invalid(self) -> None:
         """Raise ``ValueError`` listing every problem if the RoE is invalid."""

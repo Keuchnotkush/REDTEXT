@@ -9,6 +9,7 @@ import random
 import sys
 
 from .defense import build_defense_playbook
+from .engagement.gate import RoEGateError, load_authorized_roe
 from .formatters import (
     Colors,
     _c,
@@ -87,6 +88,23 @@ DISCLAIMER = f"""
 """
 
 
+def _enforce_roe_gate(args, vector=None):
+    """Gate generation on a valid RoE (issue #36).
+
+    Returns the validated RulesOfEngagement, or prints the refusal to stderr
+    and exits non-zero. Enforces RoE validity, an active time window, and —
+    when ``vector`` is given — that the vector is in scope. This is a workflow
+    control, not abuse prevention (GPLv3 — strippable); see
+    docs/abuse-prevention.md.
+    """
+    try:
+        return load_authorized_roe(args, vector=vector)
+    except RoEGateError as exc:
+        print(_c(f"\n  ⛔ Generation refused.\n\n  {exc}\n", Colors.RED),
+              file=sys.stderr)
+        sys.exit(2)
+
+
 def _menu_prompt(title, options):
     """Display a numbered menu and return the selected index (0-based)."""
     print(_c(f"\n  {title}:", Colors.BOLD + Colors.CYAN))
@@ -114,6 +132,8 @@ def _interactive_header():
 
 def cmd_interactive(args):
     """Interactive wizard for building scenarios."""
+    roe = _enforce_roe_gate(args)
+
     industry_keys = list(INDUSTRIES.keys())
     industry_labels = [INDUSTRIES[k]["name"] for k in industry_keys]
 
@@ -136,6 +156,11 @@ def cmd_interactive(args):
 
         idx = _menu_prompt("Select scenario type", scenario_labels)
         key, label, gen_method, fmt_func = SCENARIO_TYPES[idx]
+
+        if not roe.allows_vector(key):
+            print(_c(f"\n  ⛔ '{key}' is not an allowed vector for this engagement.", Colors.RED))
+            print(_c("     Allowed: " + ", ".join(roe.allowed_vectors), Colors.DIM))
+            continue
 
         ind_idx = _menu_prompt("Select target industry", industry_labels)
         urg_idx = _menu_prompt("Select urgency level", urgency_labels)
@@ -208,6 +233,8 @@ def cmd_list(args):
 
 def cmd_generate(args):
     """Generate a redtext scenario."""
+    _enforce_roe_gate(args, vector=args.command)
+
     gen = RedtextGenerator(
         industry=args.industry,
         urgency=args.urgency,
@@ -412,6 +439,8 @@ def _gophish_push(args):
     from .gophish import GoPhishAPIError, GoPhishClient
     from .gophish_bridge import phishing_to_template
 
+    _enforce_roe_gate(args, vector="phishing")
+
     gen = RedtextGenerator(
         industry=args.industry, urgency=args.urgency,
         persona=args.persona, company_name=args.company,
@@ -565,6 +594,9 @@ def main():
                        help="Random seed for reproducible output")
         p.add_argument("-l", "--language", default="en", choices=list(SUPPORTED_LANGUAGES),
                        help="Output language (default: en)")
+        p.add_argument("--roe", default=None, metavar="FILE",
+                       help="Path to a valid Rules of Engagement JSON (required to "
+                            "generate; or set the REDTEXT_ROE environment variable)")
         p.add_argument("--export-json", default=None, metavar="FILE",
                        help="Export scenario as JSON")
         p.add_argument("--export-md", default=None, metavar="FILE",
@@ -586,7 +618,10 @@ def main():
     add_common_args(quishing_parser)
     quishing_parser.add_argument("--url", default=None, help="Custom phishing URL for QR code")
 
-    subparsers.add_parser("interactive", help="Interactive scenario builder wizard")
+    interactive_parser = subparsers.add_parser("interactive", help="Interactive scenario builder wizard")
+    interactive_parser.add_argument("--roe", default=None, metavar="FILE",
+                                    help="Path to a valid Rules of Engagement JSON (required to "
+                                         "generate; or set the REDTEXT_ROE environment variable)")
 
     # ── Blue-team defense playbook subcommand ──────────────────
     defense_parser = subparsers.add_parser(

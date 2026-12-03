@@ -7,12 +7,15 @@ authority, an in-scope/no-go boundary, and a way to abort — not merely
 "the fields are populated".
 """
 
+from datetime import datetime, timezone
+
 import pytest
 
 from redtext_generator.engagement.roe import (
     EmergencyContact,
     RulesOfEngagement,
     Signatory,
+    parse_window,
 )
 
 
@@ -155,4 +158,98 @@ def test_authorization_artifact_contains_key_facts():
 def test_authorization_artifact_refuses_invalid_roe():
     with pytest.raises(ValueError):
         _valid_roe(client_name="").to_authorization_artifact()
+
+
+# ── Window parsing & format validation ─────────────────────────
+
+def test_parse_window_accepts_minute_precision():
+    start, end = parse_window("2026-12-01T09:00/2026-12-05T17:00")
+    assert start == datetime(2026, 12, 1, 9, 0)
+    assert end == datetime(2026, 12, 5, 17, 0)
+
+
+def test_parse_window_rejects_missing_separator():
+    with pytest.raises(ValueError):
+        parse_window("2026-12-01T09:00")
+
+
+def test_parse_window_rejects_end_before_start():
+    with pytest.raises(ValueError):
+        parse_window("2026-12-05T17:00/2026-12-01T09:00")
+
+
+def test_malformed_window_makes_roe_invalid():
+    roe = _valid_roe(windows=["not-a-window"])
+    errors = roe.validate()
+    assert any("Window 1" in e for e in errors)
+    assert roe.is_valid() is False
+
+
+# ── Active-window enforcement ──────────────────────────────────
+
+def test_is_active_inside_window():
+    roe = _valid_roe(windows=["2026-12-01T00:00/2026-12-31T23:59"])
+    assert roe.is_active(now=datetime(2026, 12, 15, 12, 0)) is True
+
+
+def test_is_not_active_before_window():
+    roe = _valid_roe(windows=["2026-12-01T00:00/2026-12-31T23:59"])
+    assert roe.is_active(now=datetime(2026, 11, 30, 23, 59)) is False
+
+
+def test_is_not_active_after_window():
+    roe = _valid_roe(windows=["2026-12-01T00:00/2026-12-31T23:59"])
+    assert roe.is_active(now=datetime(2027, 1, 1, 0, 0)) is False
+
+
+def test_active_when_any_window_matches():
+    roe = _valid_roe(windows=[
+        "2026-01-01T00:00/2026-01-31T23:59",
+        "2026-12-01T00:00/2026-12-31T23:59",
+    ])
+    assert roe.is_active(now=datetime(2026, 12, 15, 12, 0)) is True
+
+
+def test_is_active_handles_timezone_aware_window():
+    roe = _valid_roe(windows=["2026-12-01T00:00+00:00/2026-12-31T23:59+00:00"])
+    inside = datetime(2026, 12, 15, 12, 0, tzinfo=timezone.utc)
+    assert roe.is_active(now=inside) is True
+
+
+# ── Vector-scope enforcement ───────────────────────────────────
+
+def test_allows_vector_direct_match():
+    roe = _valid_roe(allowed_vectors=["phishing"])
+    assert roe.allows_vector("phishing") is True
+
+
+def test_allows_vector_via_alias():
+    # "email-phishing" is a free-form alias for the canonical "phishing".
+    roe = _valid_roe(allowed_vectors=["email-phishing"])
+    assert roe.allows_vector("phishing") is True
+
+
+def test_disallows_out_of_scope_vector():
+    roe = _valid_roe(allowed_vectors=["phishing"])
+    assert roe.allows_vector("vishing") is False
+
+
+def test_wildcard_allows_everything():
+    roe = _valid_roe(allowed_vectors=["all"])
+    assert roe.allows_vector("c2") is True
+    assert roe.allows_vector("physical") is True
+
+
+def test_full_requires_all_constituents():
+    partial = _valid_roe(allowed_vectors=["phishing", "vishing"])
+    assert partial.allows_vector("full") is False
+    complete = _valid_roe(
+        allowed_vectors=["recon", "phishing", "vishing", "physical"]
+    )
+    assert complete.allows_vector("full") is True
+
+
+def test_unrecognized_allowed_vector_grants_nothing():
+    roe = _valid_roe(allowed_vectors=["interpretive-dance"])
+    assert roe.allows_vector("phishing") is False
 
