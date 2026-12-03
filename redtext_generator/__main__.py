@@ -12,7 +12,11 @@ import uuid
 
 from .defense import build_defense_playbook
 from .engagement.evidence import EvidenceLog, content_digest
-from .engagement.gate import RoEGateError, load_authorized_roe
+from .engagement.gate import (
+    RoEGateError,
+    enforce_countersignature,
+    load_authorized_roe,
+)
 from .formatters import (
     Colors,
     _c,
@@ -92,16 +96,19 @@ DISCLAIMER = f"""
 
 
 def _enforce_roe_gate(args, vector=None):
-    """Gate generation on a valid RoE (issue #36).
+    """Gate generation on a valid RoE (issues #36, #42).
 
-    Returns the validated RulesOfEngagement, or prints the refusal to stderr
-    and exits non-zero. Enforces RoE validity, an active time window, and —
-    when ``vector`` is given — that the vector is in scope. This is a workflow
-    control, not abuse prevention (GPLv3 — strippable); see
-    docs/abuse-prevention.md.
+    Returns ``(roe, signer)``: the validated RulesOfEngagement and the verified
+    countersignature signer (``None`` unless --require-countersignature is set).
+    Prints the refusal to stderr and exits non-zero on any gate failure — RoE
+    validity, active time window, vector scope, or a required-but-invalid
+    countersignature. This is a workflow control, not abuse prevention (GPLv3 —
+    strippable); see docs/abuse-prevention.md.
     """
     try:
-        return load_authorized_roe(args, vector=vector)
+        roe = load_authorized_roe(args, vector=vector)
+        signer = enforce_countersignature(args, roe)
+        return roe, signer
     except RoEGateError as exc:
         print(_c(f"\n  ⛔ Generation refused.\n\n  {exc}\n", Colors.RED),
               file=sys.stderr)
@@ -119,14 +126,15 @@ def _resolve_evidence_log_path(args):
     return os.environ.get(EVIDENCE_LOG_ENV_VAR) or None
 
 
-def _record_generation(args, roe, vector, data):
+def _record_generation(args, roe, vector, data, signer=None):
     """Append a ``generate`` provenance entry to the configured evidence log.
 
     Opt-in: records only when a log is configured (``--evidence-log`` or
     ``$REDTEXT_EVIDENCE_LOG``). The entry carries the run id, the vector, a
-    content *digest* (not the content), and the engagement identity, so it
-    proves what was generated under which authorization without storing the
-    scenario itself. Called only after the gate passed and ``data`` exists —
+    content *digest* (not the content), the engagement identity, and the
+    verified countersignature signer (``None`` unless the policy required one),
+    so it proves what was generated under which authorization without storing
+    the scenario itself. Called only after the gate passed and ``data`` exists —
     i.e. an authorized generation actually happened (ADR 0002).
     """
     path = _resolve_evidence_log_path(args)
@@ -141,6 +149,7 @@ def _record_generation(args, roe, vector, data):
             "content_digest": content_digest(data),
             "client": roe.client_name,
             "engagement": roe.engagement_name,
+            "countersigned_by": signer,
         },
     )
     print(_c(
@@ -205,7 +214,7 @@ def _interactive_header():
 
 def cmd_interactive(args):
     """Interactive wizard for building scenarios."""
-    roe = _enforce_roe_gate(args)
+    roe, _ = _enforce_roe_gate(args)
 
     industry_keys = list(INDUSTRIES.keys())
     industry_labels = [INDUSTRIES[k]["name"] for k in industry_keys]
@@ -306,7 +315,7 @@ def cmd_list(args):
 
 def cmd_generate(args):
     """Generate a redtext scenario."""
-    roe = _enforce_roe_gate(args, vector=args.command)
+    roe, signer = _enforce_roe_gate(args, vector=args.command)
 
     gen = RedtextGenerator(
         industry=args.industry,
@@ -361,7 +370,7 @@ def cmd_generate(args):
 
     print(output)
 
-    _record_generation(args, roe, args.command, data)
+    _record_generation(args, roe, args.command, data, signer=signer)
 
     if args.export_json:
         path = export_json(data, args.export_json)
@@ -683,6 +692,12 @@ def main():
         p.add_argument("--run-id", default=None, metavar="ID",
                        help="Correlation id recorded in the evidence log "
                             "(auto-generated if omitted)")
+        p.add_argument("--require-countersignature", action="store_true",
+                       help="Require a valid client Ed25519 countersignature of "
+                            "the RoE (<roe>.sig) before generating (needs [crypto])")
+        p.add_argument("--trust-store", default=None, metavar="FILE",
+                       help="Trust store of pinned client public keys for "
+                            "--require-countersignature (or set REDTEXT_TRUST_STORE)")
         p.add_argument("--export-json", default=None, metavar="FILE",
                        help="Export scenario as JSON")
         p.add_argument("--export-md", default=None, metavar="FILE",
