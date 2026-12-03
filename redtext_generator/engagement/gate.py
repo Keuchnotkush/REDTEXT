@@ -24,6 +24,7 @@ import os
 from .roe import RulesOfEngagement
 
 ROE_ENV_VAR = "REDTEXT_ROE"
+TRUST_STORE_ENV_VAR = "REDTEXT_TRUST_STORE"
 
 
 class RoEGateError(Exception):
@@ -87,3 +88,66 @@ def load_authorized_roe(args, vector=None):
         )
 
     return roe
+
+
+def _resolve_trust_store_path(args):
+    """Return the trust-store path from ``--trust-store`` or the env var, or None."""
+    path = getattr(args, "trust_store", None)
+    if path:
+        return path
+    return os.environ.get(TRUST_STORE_ENV_VAR) or None
+
+
+def enforce_countersignature(args, roe):
+    """Verify the RoE countersignature when the policy requires it (issue #42).
+
+    Returns the verified signer's key id, or ``None`` when
+    ``--require-countersignature`` is not set (the default: solo/lab use). When
+    it is set, the RoE must carry a valid detached signature (``<roe>.sig``)
+    from a signer pinned in the trust store; otherwise :class:`RoEGateError` is
+    raised with an operator-facing message and generation is refused.
+
+    This is a workflow/accountability control, not prevention (GPLv3 —
+    strippable). Its security rests on the out-of-band key exchange that
+    populates the trust store; see docs/abuse-prevention.md and ADR 0002.
+    """
+    if not getattr(args, "require_countersignature", False):
+        return None
+
+    # Imported lazily so the core stays usable without the [crypto] extra.
+    from . import signing
+
+    trust_path = _resolve_trust_store_path(args)
+    if not trust_path:
+        raise RoEGateError(
+            "--require-countersignature is set but no trust store was given.\n"
+            "  Supply one with --trust-store <file> or the "
+            f"{TRUST_STORE_ENV_VAR} environment variable.\n"
+            "  It must hold the client public keys exchanged out-of-band."
+        )
+
+    roe_path = resolve_roe_path(args)
+    sig_path = signing.sig_path_for(roe_path)
+    if not os.path.exists(sig_path):
+        raise RoEGateError(
+            "Refusing to generate: --require-countersignature is set but no "
+            f"signature was found at {sig_path}.\n  The client must sign the RoE "
+            "and place the detached signature beside it."
+        )
+
+    try:
+        trust_store = signing.TrustStore.load(trust_path)
+    except (OSError, ValueError, KeyError) as exc:
+        raise RoEGateError(f"Trust store could not be read ({trust_path}): {exc}") from exc
+
+    try:
+        sig = signing.load_sig(sig_path)
+    except (OSError, ValueError) as exc:
+        raise RoEGateError(f"Signature could not be read ({sig_path}): {exc}") from exc
+
+    try:
+        return signing.verify_sig(roe, sig, trust_store)
+    except signing.SigningError as exc:
+        raise RoEGateError(
+            f"Refusing to generate: the RoE countersignature did not verify.\n  {exc}"
+        ) from exc
