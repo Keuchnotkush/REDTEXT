@@ -1,0 +1,71 @@
+# Redtext detection — issue #7 (ATT&CK T1568.002, Dynamic Resolution: DGA).
+#
+# Two linked Sigma documents:
+#   1. a base rule matching a single failed (NXDOMAIN) DNS resolution, and
+#   2. a correlation rule that fires when one process produces a burst of them.
+#
+# Honest scope: base Sigma cannot count, so the "burst" is expressed as a Sigma
+# 2.x correlation (event_count) and needs a correlation-capable backend. Only
+# DNS resolved through the Windows DNS API is logged by Sysmon EID 22; malware
+# that resolves names itself is not seen here. The 50-in-5-minutes threshold is
+# a STARTING POINT — tune it to your environment before deploying (see #11).
+title: DNS Resolution Failure (NXDOMAIN) From Process
+name: dns_nxdomain_single_failure
+id: e94bd786-08ec-4470-b78e-150bff148e78
+status: experimental
+description: >
+  A single DNS query that failed with NXDOMAIN (QueryStatus 9003), recorded by
+  Sysmon DNS logging (Event ID 22). Benign on its own; used as the base event
+  for the DGA burst correlation below.
+references:
+  - https://attack.mitre.org/techniques/T1568/002/
+  - https://github.com/trustedsec/SysmonCommunityGuide/blob/master/chapters/sysmon-events.md
+author: Redtext
+date: 2026-12-07
+tags:
+  - attack.command-and-control
+  - attack.t1568.002
+logsource:
+  product: windows
+  category: dns_query
+detection:
+  selection:
+    # 9003 = DNS_ERROR_RCODE_NAME_ERROR (NXDOMAIN). Some backends surface this
+    # as a string; adjust to "9003" if your pipeline does not coerce it.
+    QueryStatus: 9003
+  condition: selection
+falsepositives:
+  - Stale DNS suffix search lists or misconfigured clients producing NXDOMAIN
+  - Security/asset-discovery tooling that probes many names
+  - Captive portals and link-local name resolution
+level: low
+---
+title: Possible DGA - DNS NXDOMAIN Burst From Single Process
+id: 86070342-0816-4958-a46e-67a071ad7197
+status: experimental
+description: >
+  One process produced an unusually high number of NXDOMAIN DNS failures in a
+  short window. This is the classic signature of a domain generation algorithm
+  (DGA) cycling through candidate C2 domains until one resolves. Alert-grade
+  only with the threshold tuned to the host's normal failure rate.
+references:
+  - https://attack.mitre.org/techniques/T1568/002/
+author: Redtext
+date: 2026-12-07
+correlation:
+  type: event_count
+  rules:
+    - dns_nxdomain_single_failure
+  group-by:
+    - Image
+    - Computer
+  timespan: 5m
+  condition:
+    gte: 50
+tags:
+  - attack.command-and-control
+  - attack.t1568.002
+falsepositives:
+  - A single misbehaving application with a broken update/telemetry endpoint
+  - Vulnerability scanners or asset-discovery agents run from one host
+level: high
