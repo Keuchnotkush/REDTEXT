@@ -187,6 +187,72 @@ def cmd_verify(args):
     print(_c(f"  ✓ Evidence log intact — {count} entries verified.", Colors.GREEN))
 
 
+def cmd_destroy(args):
+    """Destroy engagement data past its RoE retention policy (issue #38).
+
+    Dry-run by default: prints what is past retention and would be deleted;
+    deletes only with --execute. Exits 2 when the RoE or manifest cannot be
+    used (no policy, unreadable files, unknown data class).
+    """
+    import json
+
+    from .engagement.retention import destroy, items_from_manifest
+    from .engagement.roe import RulesOfEngagement
+
+    try:
+        roe = RulesOfEngagement.load(args.roe)
+    except (OSError, ValueError, KeyError) as exc:
+        print(_c(f"  ✗ RoE could not be read ({args.roe}): {exc}", Colors.RED),
+              file=sys.stderr)
+        sys.exit(2)
+
+    if roe.retention is None:
+        print(_c(
+            "  ✗ This RoE has no retention policy; nothing governs destruction.\n"
+            "    Add a RetentionPolicy to the RoE first.", Colors.RED),
+            file=sys.stderr)
+        sys.exit(2)
+
+    try:
+        with open(args.manifest, encoding="utf-8") as fh:
+            items = items_from_manifest(json.load(fh))
+    except (OSError, ValueError, KeyError) as exc:
+        print(_c(f"  ✗ Manifest could not be read ({args.manifest}): {exc}",
+                 Colors.RED), file=sys.stderr)
+        sys.exit(2)
+
+    try:
+        result = destroy(
+            roe.retention, items,
+            execute=args.execute,
+            evidence_log=args.evidence_log,
+            run_id=args.run_id,
+        )
+    except ValueError as exc:  # unknown data class, tz mismatch
+        print(_c(f"  ✗ Refusing to destroy: {exc}", Colors.RED), file=sys.stderr)
+        sys.exit(2)
+
+    due = result.plan.due
+    if not args.execute:
+        print(_c(f"\n  DRY RUN — {len(due)} item(s) past retention, "
+                 f"{len(result.plan.kept)} kept. Nothing deleted.", Colors.YELLOW))
+        for item in due:
+            print(f"    would destroy  [{item.data_class}]  {item.path}")
+        if due:
+            print(_c("\n  Re-run with --execute to delete these.", Colors.DIM))
+        return
+
+    print(_c(f"\n  ✓ Destroyed {len(result.destroyed)} item(s) "
+             f"(method: {result.method}).", Colors.GREEN))
+    for path in result.destroyed:
+        print(f"    destroyed  {path}")
+    for path in result.missing:
+        print(_c(f"    already gone  {path}", Colors.DIM))
+    if args.evidence_log and result.destroyed:
+        print(_c(f"  ✓ Recorded a 'destroy' entry → {args.evidence_log}",
+                 Colors.YELLOW))
+
+
 def _menu_prompt(title, options):
     """Display a numbered menu and return the selected index (0-based)."""
     print(_c(f"\n  {title}:", Colors.BOLD + Colors.CYAN))
@@ -668,6 +734,21 @@ def main():
     verify_parser.add_argument("evidence_log_path", metavar="LOG",
                                help="Path to the evidence log to verify")
 
+    destroy_parser = subparsers.add_parser(
+        "destroy",
+        help="Destroy engagement data past its RoE retention policy")
+    destroy_parser.add_argument("--roe", required=True, metavar="FILE",
+                                help="RoE whose retention policy governs destruction")
+    destroy_parser.add_argument("--manifest", required=True, metavar="FILE",
+                                help="JSON list of data items: "
+                                     "{'items':[{path,data_class,created}]}")
+    destroy_parser.add_argument("--execute", action="store_true",
+                                help="Actually delete (default: dry-run, delete nothing)")
+    destroy_parser.add_argument("--evidence-log", default=None, metavar="FILE",
+                                help="Append a tamper-evident 'destroy' entry here")
+    destroy_parser.add_argument("--run-id", default=None, metavar="ID",
+                                help="Correlation id for the destroy entry")
+
     def add_common_args(p):
         p.add_argument("-i", "--industry", default="tech", choices=list(INDUSTRIES.keys()),
                        help="Target industry (default: tech)")
@@ -792,6 +873,8 @@ def main():
         cmd_list(args)
     elif args.command == "verify":
         cmd_verify(args)
+    elif args.command == "destroy":
+        cmd_destroy(args)
     elif args.command == "defense":
         if not getattr(args, "no_disclaimer", False):
             print(DISCLAIMER)
