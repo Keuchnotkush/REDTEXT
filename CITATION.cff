@@ -7,17 +7,25 @@ authors:
     website: "https://github.com/keuchnotkush"
 repository-code: "https://github.com/keuchnotkush/redtext-generator"
 abstract: >-
-  REDTEXT Generator is a pure-Python, dependency-free tool that produces
-  fictional social-engineering scenarios (phishing, smishing, quishing,
-  vishing, and physical pretexts) for authorized red-team operations and
-  security-awareness training. Scenarios are mapped to MITRE ATT&CK techniques
-  with detection-gap analysis, support English/French/Spanish/German output,
-  and integrate optionally with GoPhish.
+  REDTEXT is a pure-Python, stdlib-only detection & defense framework built
+  around the operator↔defender loop. It produces fictional social-engineering
+  scenarios (phishing, smishing, quishing, vishing, and physical pretexts) for
+  authorized red-team operations and security-awareness training, pairs them
+  with blue-team defense playbooks and Sigma detection rules, and enforces
+  authorization-grade engagement controls (Rules of Engagement, a hash-chained
+  evidence log, Ed25519 client countersignatures, and data-retention/destruction).
+  Scenarios are mapped to MITRE ATT&CK techniques with detection-gap analysis,
+  support English/French/Spanish/German output, and integrate optionally with
+  GoPhish.
 keywords:
   - social-engineering
   - red-team
+  - blue-team
+  - detection-engineering
+  - sigma
   - penetration-testing
   - security-awareness
   - MITRE ATT&CK
 license: GPL-3.0-or-later
-version: 2.2.0
+version: 3.0.0
+date-released: "2026-12-07"
