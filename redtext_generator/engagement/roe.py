@@ -16,7 +16,7 @@ import json
 import re
 from dataclasses import asdict, dataclass
 from datetime import datetime
-from typing import List
+from typing import List, Optional
 
 # ── Time windows ───────────────────────────────────────────────
 # A window is "<start>/<end>" where each side is an ISO-8601 datetime
@@ -128,6 +128,64 @@ class EmergencyContact:
     phone: str
 
 
+# Map a data class to the RetentionPolicy field holding its retention period.
+_RETENTION_CLASS_FIELDS = {
+    "evidence_log": "evidence_log_days",
+    "target_pii": "target_pii_days",
+    "generated_artifacts": "generated_artifacts_days",
+}
+
+
+@dataclass
+class RetentionPolicy:
+    """How long each class of engagement data is kept, where, and how destroyed.
+
+    Per-class periods (in days): the hash-chained evidence log, captured target
+    PII (including GoPhish click data), and generated artifacts/exports. A
+    period of ``0`` means destroy at engagement close. Embedded in the RoE so
+    the client's countersignature (#42) covers the retention commitment too.
+    This is a stated, auditable policy and a destruction *helper* (#38) — not a
+    technical guarantee that data cannot persist elsewhere.
+    """
+
+    evidence_log_days: int
+    target_pii_days: int
+    generated_artifacts_days: int
+    storage_location: str
+    destruction_method: str
+
+    def validate(self) -> List[str]:
+        """Return a list of problems with this policy (empty means valid)."""
+        errors: List[str] = []
+        for field in ("evidence_log_days", "target_pii_days",
+                      "generated_artifacts_days"):
+            value = getattr(self, field)
+            # bool is an int subclass; reject it explicitly.
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                errors.append(
+                    f"retention.{field} must be a non-negative integer (days)."
+                )
+        if not self.storage_location.strip():
+            errors.append("retention.storage_location is required.")
+        if not self.destruction_method.strip():
+            errors.append("retention.destruction_method is required.")
+        return errors
+
+    def days_for(self, data_class: str) -> int:
+        """Return the retention period in days for a named data class.
+
+        Raises ``ValueError`` for an unknown class, so a typo in the destruction
+        helper fails loudly instead of silently retaining data forever.
+        """
+        try:
+            return getattr(self, _RETENTION_CLASS_FIELDS[data_class])
+        except KeyError:
+            raise ValueError(
+                f"unknown retention data class: {data_class!r} "
+                f"(known: {', '.join(sorted(_RETENTION_CLASS_FIELDS))})"
+            ) from None
+
+
 @dataclass
 class RulesOfEngagement:
     """The authorization and scope context for a single engagement."""
@@ -143,6 +201,7 @@ class RulesOfEngagement:
     abort_conditions: List[str]
     data_jurisdiction: str
     deconfliction: str = ""
+    retention: Optional[RetentionPolicy] = None
 
     def validate(self) -> List[str]:
         """Return a list of problems with this RoE (empty list means valid).
@@ -203,6 +262,9 @@ class RulesOfEngagement:
 
         if not self.data_jurisdiction.strip():
             errors.append("data_jurisdiction is required.")
+
+        if self.retention is not None:
+            errors.extend(self.retention.validate())
 
         return errors
 
@@ -271,6 +333,8 @@ class RulesOfEngagement:
         data = dict(data)
         data["authorized_signatories"] = [Signatory(**s) for s in data["authorized_signatories"]]
         data["emergency_contacts"] = [EmergencyContact(**s) for s in data["emergency_contacts"]]
+        if data.get("retention") is not None:
+            data["retention"] = RetentionPolicy(**data["retention"])
         return cls(**data)
 
     def save(self, path):
